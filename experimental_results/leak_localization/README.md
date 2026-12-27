@@ -31,7 +31,7 @@ RFLOMA 评估已检测到的告警位置，SARLL 在多漏仿真中估计并发�
 
 ### RFLOMA 告警定位
 
-准备[检测实验数据](../leak_detection/README.md)、漏量真值和 `sensor_sort.pickle`。两步使用同一 `WDN_RUN_ID`，定位阶段从 `leak_detection/cache/detection_to_localization/<run_id>/` 读取 AB 和 C 两区的告警。
+准备[检测实验数据](../leak_detection/README.md)、漏量真值和 `sensor_sort.pickle`。两步使用同一 `WDN_RUN_ID`，定位阶段从 `experimental_results/leak_detection/leak_detection_<network>_<period>_<variant>_{AB,C}.pickle` 的 `alarm_pressure_diff` 读取 AB 和 C 两区的告警压力。历史 `detection_to_localization` 归档仅供旧图表只读复现。
 
 ```powershell
 python -m wdn_ld.leak_detection.methods sfli 2019

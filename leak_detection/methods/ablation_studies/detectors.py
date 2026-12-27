@@ -3,41 +3,119 @@
 import numpy as np
 import pandas as pd
 
-from wdn_ld.leak_detection.methods.sequential_fuzzy_leakage_identification.detector import run
+from wdn_ld.datasets.l_town.metadata import DMA_AB_sensors, DMA_C_sensors
+from wdn_ld.leak_detection.methods.sequential_fuzzy_leakage_identification.sequential_detector import (
+    LeakageDetectionResult,
+    collect_leak_detection_times,
+    detect_leakage,
+    resolve_sfli_params,
+)
+
+ZONE_SENSORS = {"AB": DMA_AB_sensors, "C": DMA_C_sensors}
 
 
-def run_no_state(pressure, params, sensors):
+def run_no_state(input_pressure_diff, zone="AB", *, params=None, sensors=None, return_details=False):
     """Disable short Noise intervals within a continuing Leak state."""
-    return run(pressure, params, sensors=sensors, tolerate_noise=False)
+    resolved = resolve_sfli_params(zone, params)
+    resolved["tolerate_noise"] = False
+    return detect_leakage(
+        input_pressure_diff,
+        zone=zone,
+        params=resolved,
+        sensors=sensors,
+        return_details=return_details,
+    )
 
 
-def run_no_fis(pressure, params, sensors):
+def run_no_fis(input_pressure_diff, zone="AB", *, params=None, sensors=None, return_details=False):
     """Use the historical one-sided CUSUM with a reset after any sensor triggers."""
-    daily = pressure.resample("D").mean()
-    states = {sensor: pd.DataFrame() for sensor in daily.columns}
+    if zone not in ZONE_SENSORS:
+        raise ValueError(f"Unknown SFLI zone: {zone}")
+    if not isinstance(input_pressure_diff, pd.DataFrame):
+        raise TypeError("input_pressure_diff must be a pandas DataFrame")
+    if not isinstance(input_pressure_diff.index, pd.DatetimeIndex):
+        raise TypeError("input_pressure_diff must have a DatetimeIndex")
+    sfli_params = resolve_sfli_params(zone, params)
+    sensors = ZONE_SENSORS[zone] if sensors is None else list(sensors)
+
+    daily = input_pressure_diff.resample("D").mean()
+    states = {sensor: pd.DataFrame() for sensor in sensors}
     baseline = daily.iloc[0].copy()
     cumulative = {sensor: 0.0 for sensor in sensors}
-    threshold = params["leak_thresh"]
+    threshold = sfli_params["leak_thresh"]
 
     for day, values in daily.iterrows():
         alarm = False
         for sensor in sensors:
             state = states[sensor]
             if state.empty:
-                for field in ("leak_cum", "leak_base", "detection_flag"):
+                for field in ("accumulated_leak_pressure", "leak_baseline", "alarm_flag"):
                     state[field] = np.nan
             value = values[sensor]
             cumulative[sensor] = max(0, cumulative[sensor] + value - baseline[sensor])
             if value < baseline[sensor]:
                 baseline[sensor] = value
-            state.at[day, "leak_cum"] = cumulative[sensor]
-            state.at[day, "leak_base"] = baseline[sensor]
+            state.at[day, "accumulated_leak_pressure"] = cumulative[sensor]
+            state.at[day, "leak_baseline"] = baseline[sensor]
             if cumulative[sensor] >= threshold:
-                state.at[day, "detection_flag"] = True
+                state.at[day, "alarm_flag"] = True
                 alarm = True
         if alarm:
             for sensor in sensors:
                 baseline[sensor] = values[sensor]
                 cumulative[sensor] = 0
 
-    return states, daily, daily.copy()
+    leak_start_records, alarm_records = collect_leak_detection_times(states)
+    detection_pressure_diff = daily.copy()
+    alarm_times = list(alarm_records["alarm_time"]) if not alarm_records.empty else []
+    if alarm_times:
+        alarm_pressure_diff = detection_pressure_diff.loc[alarm_times, sensors].astype(float)
+    else:
+        alarm_pressure_diff = pd.DataFrame(columns=sensors, dtype=float)
+    return LeakageDetectionResult(
+        zone=zone,
+        sfli_params=sfli_params,
+        leak_start_records=leak_start_records,
+        alarm_records=alarm_records,
+        detection_pressure_diff=detection_pressure_diff,
+        alarm_pressure_diff=alarm_pressure_diff,
+    )
+
+
+def _no_removal_pressure(input_pressure_diff, result, sensors):
+    daily = input_pressure_diff.resample("D").mean()
+    alarm_times = list(result.alarm_records["alarm_time"]) if not result.alarm_records.empty else []
+    if alarm_times:
+        return daily.loc[alarm_times, sensors].astype(float)
+    return pd.DataFrame(columns=sensors, dtype=float)
+
+
+def detect_variant(input_pressure_diff, zone="AB", *, variant="full", params=None,
+                   sensors=None, return_details=False):
+    """Dispatch one experiment variant while keeping the formal algorithms intact."""
+    if variant in {"full", "no-correction"}:
+        return detect_leakage(
+            input_pressure_diff, zone=zone, params=params, sensors=sensors,
+            return_details=return_details,
+        )
+    if variant == "no-state":
+        return run_no_state(
+            input_pressure_diff, zone=zone, params=params, sensors=sensors,
+            return_details=return_details,
+        )
+    if variant == "no-fis":
+        return run_no_fis(
+            input_pressure_diff, zone=zone, params=params, sensors=sensors,
+            return_details=return_details,
+        )
+    if variant == "no-removal":
+        if zone not in ZONE_SENSORS:
+            raise ValueError(f"Unknown SFLI zone: {zone}")
+        sensor_list = ZONE_SENSORS[zone] if sensors is None else list(sensors)
+        result = detect_leakage(
+            input_pressure_diff, zone=zone, params=params, sensors=sensor_list,
+            return_details=return_details,
+        )
+        result.alarm_pressure_diff = _no_removal_pressure(input_pressure_diff, result, sensor_list)
+        return result
+    raise ValueError(f"Unknown leakage detection variant: {variant}")

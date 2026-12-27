@@ -68,6 +68,10 @@ PRESSURE_PERIODS = ("2018", "2019", "2018_2019")
 PRESSURE_STATUSES = ("raw", "corrected")
 
 
+LEAKAGE_DETECTION_VARIANTS = ("full", "no-correction", "no-removal", "no-fis", "no-state")
+LEAKAGE_DETECTION_ZONES = ("AB", "C")
+
+
 def pressure_filename(network, year=None, status="raw"):
     """Name a pressure difference by network, time span and correction status."""
     if network not in PRESSURE_NETWORKS:
@@ -78,6 +82,27 @@ def pressure_filename(network, year=None, status="raw"):
     if period not in PRESSURE_PERIODS:
         raise ValueError(f"Unsupported pressure period: {period}")
     return f"pressure_diff_{network}_{period}_{status}.pickle"
+
+
+def leakage_detection_filename(network, period, variant, zone):
+    """Name a persisted SFLI result by network, time span, variant and zone."""
+    if network not in PRESSURE_NETWORKS:
+        raise ValueError(f"Unknown pressure network: {network}")
+    if period not in PRESSURE_PERIODS:
+        raise ValueError(f"Unsupported pressure period: {period}")
+    if variant not in LEAKAGE_DETECTION_VARIANTS:
+        raise ValueError(f"Unknown leakage detection variant: {variant}")
+    if zone not in LEAKAGE_DETECTION_ZONES:
+        raise ValueError(f"Unknown leakage detection zone: {zone}")
+    return f"leak_detection_{network}_{period}_{variant}_{zone}.pickle"
+
+
+_LEAKAGE_DETECTION_FILE = re.compile(
+    rf"leak_detection_(?:{'|'.join(PRESSURE_NETWORKS)})_"
+    rf"(?:{'|'.join(PRESSURE_PERIODS)})_"
+    rf"(?:{'|'.join(LEAKAGE_DETECTION_VARIANTS)})_"
+    rf"(?:{'|'.join(LEAKAGE_DETECTION_ZONES)})\.pickle"
+)
 
 
 _ARTIFACT_ALIASES = {
@@ -198,7 +223,8 @@ def output_input(stage, *parts):
 def _prepared_artifact(filename, preprocessing_group=None):
     name = _relative(filename)
     name = Path(_ARTIFACT_ALIASES.get(str(name), name))
-    if str(name) in DETECTION_ARTIFACTS or preprocessing_group == "pressure_features":
+    if (str(name) in DETECTION_ARTIFACTS or preprocessing_group == "pressure_features"
+            or _LEAKAGE_DETECTION_FILE.fullmatch(str(name))):
         if len(name.parts) != 1:
             raise ValueError("Detection artifacts require a single filename.")
         return DETECTION_RESULTS, name
@@ -299,23 +325,18 @@ def save_pickle(target, data):
 
 
 def handoff_input(filename):
-    """Figure notebooks may fall back to archived handoffs."""
-    current = handoff_run_input(filename)
-    if current.is_file():
-        return current
+    """Read-only access to archived handoffs for historical figure reproduction."""
     return _isolated_path(_historical(SHARED), "detection_to_localization", filename)
 
 
-def handoff_run_input(filename):
-    """Localization must use the alarms computed for this exact run."""
-    cache = _isolated_path(RUN_ROOT, DETECTION_CACHE, "detection_to_localization", RUN_ID)
-    return _isolated_path(cache, filename)
+def leakage_detection_input(network, period, variant="full", zone="AB"):
+    """Read a persisted SFLI result without falling back to historical files."""
+    return prepared_input(leakage_detection_filename(network, period, variant, zone))
 
 
-def handoff_output(filename):
-    path = handoff_run_input(filename)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    return path
+def leakage_detection_output(network, period, variant="full", zone="AB"):
+    """Write a persisted SFLI result under experimental_results/leak_detection."""
+    return prepared_output(leakage_detection_filename(network, period, variant, zone))
 
 
 def detection_result(filename):

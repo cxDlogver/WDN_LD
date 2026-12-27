@@ -70,7 +70,7 @@ print(pressure.loc["2019-01-01", ["n1", "n4"]].head())
 | --- | --- |
 | `datasets/data_preprocessing/` | 源工作簿的测量缓存，详见[源数据转换](../../datasets/README.md#源数据转换)。 |
 | `leak_detection/cache/leak_demands.csv` | 两年合并漏量，运行 `prepare` 或 `dhfc` 生成。 |
-| `leak_detection/cache/detection_to_localization/<run_id>/` | 各区的检测状态、日压力、告警日压力和告警时间表。执行 `python -m wdn_ld.leak_detection.methods sfli all` 生成七组实验的交接文件。定位评估必须使用相同的 `WDN_RUN_ID`。 |
+| `experimental_results/leak_detection/leak_detection_<network>_<period>_<variant>_<zone>.pickle` | 统一格式的 SFLI 检测结果字典，包含实际生效 `sfli_params`、`leak_start_records`、`alarm_records`、`detection_pressure_diff`、`alarm_pressure_diff`（可选 `details`）。执行 `detect` 或 `sfli <case>` 生成两区结果，定位评估直接读取 `alarm_pressure_diff`。历史 `detection_to_localization` 交接包仅在 `experimental_results/historical/` 中只读保留供旧图表复现。 |
 | `leak_detection/cache/MultipleLeak.pickle` | 多漏扫参复用的样本汇总缓存，缺失时需有完整的多漏仿真样本才能重建。 |
 | `experimental_results/leak_localization/` | 评估告警位置时使用 `sensor_sort.pickle`。其他模板、矩阵与聚类文件见[定位实验数据](../leak_localization/README.md)。 |
 | `leak_localization/cache/` | 定位使用的单漏、多漏压力差与漏量缓存，按场景类型分成两对文件。 |

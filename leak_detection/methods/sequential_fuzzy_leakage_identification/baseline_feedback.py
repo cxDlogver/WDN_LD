@@ -1,30 +1,28 @@
-"""Update the hydraulic pressure baseline from SFLI state feedback."""
+"""Apply SFLI baseline feedback to working pressure and offsets."""
 
-import numpy as np
 import pandas as pd
 
 
-def apply_baseline_feedback(fix_pressure_2, correction_value, fis_result, sensors, start_dt, end_dt, flag):
-    for colname in sensors:
-        rng = pd.date_range(start=start_dt, end=end_dt, freq='D')
-        for d in rng:
-            if d not in fis_result[colname].index:
-                placeholder = fis_result[colname].iloc[[-1]].copy()
-                placeholder.index = [d]
-                placeholder.loc[d, :] = placeholder.loc[placeholder.index[0], :].where(
-                    pd.notna(placeholder.loc[placeholder.index[0], :]), np.nan)
-                fis_result[colname] = pd.concat([fis_result[colname], placeholder])
-            fis_result[colname].at[d, 'model_correction'] = True
-        if flag == 'Leak':
-            correction_value.loc[end_dt:, colname] += fix_pressure_2.loc[end_dt, colname]
-            fix_pressure_2.loc[:, colname] -= (fix_pressure_2.loc[end_dt, colname])
-        elif flag == 'End':
-            correction_value.loc[end_dt:, colname] += (fix_pressure_2.loc[end_dt, colname])
-            fix_pressure_2.loc[:, colname] -= (fix_pressure_2.loc[end_dt, colname])
-        else:
-            current_vals = fix_pressure_2.loc[end_dt, sensors]
-            v_min = current_vals.min()
-            if v_min < 0:
-                for colname in sensors:
-                    fix_pressure_2.loc[:, colname] -= v_min
-                    correction_value.loc[end_dt:, colname] += v_min
+def apply_baseline_feedback(working_pressure_diff, baseline_offset, sensors,
+                            feedback_time, feedback_type):
+    """Update working pressure and cumulative offsets in place.
+
+    Returns the per-sensor correction applied at ``feedback_time``.
+    """
+    if feedback_type not in {"Leak", "End", "Neg"}:
+        raise ValueError(f"Unsupported feedback type: {feedback_type}")
+    sensors = list(sensors)
+    if feedback_type in {"Leak", "End"}:
+        offsets = working_pressure_diff.loc[feedback_time, sensors].astype(float)
+    else:
+        minimum = working_pressure_diff.loc[feedback_time, sensors].min()
+        offsets = pd.Series(
+            float(minimum) if minimum < 0 else 0.0,
+            index=pd.Index(sensors),
+            dtype=float,
+        )
+    working_pressure_diff.loc[:, sensors] = working_pressure_diff.loc[:, sensors].sub(offsets, axis=1)
+    baseline_offset.loc[feedback_time:, sensors] = (
+        baseline_offset.loc[feedback_time:, sensors].add(offsets, axis=1)
+    )
+    return offsets.rename("baseline_feedback_value")

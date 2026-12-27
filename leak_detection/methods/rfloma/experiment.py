@@ -4,9 +4,22 @@ import argparse
 import pickle
 
 from wdn_ld.leak_detection.methods.ablation_studies.design import ABLATION_LABELS
-from wdn_ld.leak_detection.methods.localization_evaluation.workflow import evaluate_case, evaluate_zone, evaluation_inputs
-from wdn_ld.leak_detection.methods.paths import handoff_output, localization_result_output
-from wdn_ld.leak_detection.methods.sequential_fuzzy_leakage_identification.monitoring import identify_case, identify_zone
+from wdn_ld.leak_detection.methods.ablation_studies.detectors import detect_variant
+from wdn_ld.leak_detection.methods.ablation_studies.workflow import run_detection_variant
+from wdn_ld.leak_detection.methods.leakage_detection_workflow import run_leakage_detection
+from wdn_ld.leak_detection.methods.localization_evaluation.workflow import (
+    evaluate_case,
+    evaluate_zone,
+    evaluation_inputs,
+)
+from wdn_ld.leak_detection.methods.paths import (
+    DETECTION,
+    localization_result_output,
+    output_directory,
+)
+from wdn_ld.leak_detection.methods.sequential_fuzzy_leakage_identification.sequential_detector import (
+    leakage_result_to_dict,
+)
 
 from .cases import CASES
 from .report import write_tables
@@ -14,21 +27,36 @@ from .report import write_tables
 
 def run_scenario(
     DMA, fix_pressure, inp_file, leak_data,
-    leak_identification_file="leak_identification", leak_location_file="leak_location",
+    detection_name="detection", leak_location_file="leak_location",
     *, variant="full",
 ):
     """Run a custom single-zone scenario, such as the DHFC figure notebook case."""
-    handoff = identify_zone(DMA, fix_pressure, variant)
-    with handoff_output(f"{leak_identification_file}_{DMA}.pickle").open("wb") as stream:
-        pickle.dump(handoff, stream)
+    result = detect_variant(fix_pressure, zone=DMA, variant=variant)
+    payload = leakage_result_to_dict(
+        result, network="ideal", period="2018_2019", variant=variant,
+    )
+    scenario_dir = output_directory(DETECTION, "scenario_results")
+    with (scenario_dir / f"{detection_name}_{DMA}.pickle").open("wb") as stream:
+        pickle.dump(payload, stream)
     evaluation = evaluation_inputs(inp_file, leak_data, "leak_demands.csv")
-    detail = evaluate_zone(handoff[2], evaluation, variant)
+    detail = evaluate_zone(result.alarm_pressure_diff, evaluation, variant)
     with localization_result_output(f"{leak_location_file}_{DMA}.pickle").open("wb") as stream:
         pickle.dump(detail, stream)
+    return result
+
+
+def detect_case(name):
+    """Run the detection stage for one configured experiment case."""
+    case = CASES[name]
+    if case.variant == "full":
+        return run_leakage_detection(case.network, case.period, save_results=True)
+    return run_detection_variant(
+        case.network, case.period, case.variant, save_results=True,
+    )
 
 
 def run_case(name):
-    identify_case(name)
+    detect_case(name)
     return evaluate_case(name)
 
 

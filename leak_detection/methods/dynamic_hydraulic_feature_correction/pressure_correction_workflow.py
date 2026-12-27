@@ -138,6 +138,32 @@ def generate_pressure_features(network="ideal", year=2018, *, return_details=Fal
     }
 
 
+def prepare_pressure_features(network="ideal", period="2018_2019", *, rebuild=False):
+    """Reuse or generate DHFC features and return the corrected pressure table."""
+    if network not in NETWORK_SCENARIOS:
+        raise ValueError(f"Unknown network: {network}")
+    period = str(period)
+    if period not in ("2018", "2019", "2018_2019"):
+        raise ValueError(f"Unsupported period: {period}")
+    years = YEARS if period == "2018_2019" else (int(period),)
+    rebuilt = False
+    for year in years:
+        raw_path = prepared_input(pressure_filename(network, year, "raw"))
+        corrected_path = prepared_input(pressure_filename(network, year, "corrected"))
+        if rebuild or not raw_path.is_file() or not corrected_path.is_file():
+            generate_pressure_features(network=network, year=year)
+            rebuilt = True
+    if period == "2018_2019":
+        combined_raw = prepared_input(pressure_filename(network, None, "raw"))
+        combined_corrected = prepared_input(pressure_filename(network, None, "corrected"))
+        if rebuild or rebuilt or not combined_raw.is_file() or not combined_corrected.is_file():
+            combine_pressure_features()
+        target = combined_corrected
+    else:
+        target = prepared_input(pressure_filename(network, period, "corrected"))
+    return pd.read_pickle(target)
+
+
 def combine_pressure_features(*, export_pressure_csv=False):
     """Concatenate annual pressure tables into the 2018_2019 tables."""
     outputs = []

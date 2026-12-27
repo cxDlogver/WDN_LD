@@ -7,7 +7,7 @@ import wntr
 
 from wdn_ld.leak_detection.methods.paths import (
     detection_result_output,
-    handoff_run_input,
+    leakage_detection_input,
     localization_result_output,
     prepared_input,
 )
@@ -72,8 +72,11 @@ def evaluate_zone(alarm_pressure, evaluation, variant):
 
 def evaluate_case(name):
     case = CASES[name]
-    handoffs = [handoff_run_input(case.handoff_file(zone)) for zone in ZONES]
-    missing = [path for path in handoffs if not path.is_file()]
+    detection_files = [
+        leakage_detection_input(case.network, case.period, case.variant, zone)
+        for zone in ZONES
+    ]
+    missing = [path for path in detection_files if not path.is_file()]
     if missing:
         raise FileNotFoundError(
             f"Run 'python -m wdn_ld.leak_detection.methods sfli {name}' with the same WDN_RUN_ID first. "
@@ -82,10 +85,10 @@ def evaluate_case(name):
 
     evaluation = evaluation_inputs(case.model_path, case.events, case.demand_file)
     centers = []
-    for zone, handoff in zip(ZONES, handoffs):
-        with handoff.open("rb") as stream:
-            _, _, pressure, _ = pickle.load(stream)
-        detail = evaluate_zone(pressure, evaluation, case.variant)
+    for zone, detection_file in zip(ZONES, detection_files):
+        with detection_file.open("rb") as stream:
+            detection = pickle.load(stream)
+        detail = evaluate_zone(detection["alarm_pressure_diff"], evaluation, case.variant)
         centers.append(detail[-3])
         with localization_result_output(case.location_file(zone)).open("wb") as stream:
             pickle.dump(detail, stream)

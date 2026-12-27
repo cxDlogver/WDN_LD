@@ -29,7 +29,7 @@ RFLOMA 当前论文源稿和冻结投稿包在 `leak_detection/documentation/man
 
 ## 运行与复现
 
-公共 L-Town 元数据位于 [datasets/l_town/metadata.py](datasets/l_town/metadata.py)，年度泄漏事件在首次访问时从原有两份 YAML 配置按需加载；泵响应模型与压力特征工作流位于 [dynamic_hydraulic_feature_correction](leak_detection/methods/dynamic_hydraulic_feature_correction/)；两年压力拼接由该工作流负责，漏量真值合并位于 [datasets/data_preprocessing/leakage_truth.py](datasets/data_preprocessing/leakage_truth.py)。传感器顺序和跨年事件口径保持不变。
+公共 L-Town 元数据位于 [datasets/l_town/metadata.py](datasets/l_town/metadata.py)，年度泄漏事件在首次访问时从原有两份 YAML 配置按需加载；泵响应模型与压力特征工作流位于 [dynamic_hydraulic_feature_correction](leak_detection/methods/dynamic_hydraulic_feature_correction/)；完整检测流程入口为 [leakage_detection_workflow.py](leak_detection/methods/leakage_detection_workflow.py)，串联 DHFC 与两区 SFLI 并保存统一结果；两年压力拼接由 DHFC 工作流负责，漏量真值合并位于 [datasets/data_preprocessing/leakage_truth.py](datasets/data_preprocessing/leakage_truth.py)。传感器顺序和跨年事件口径保持不变。
 
 [pyproject.toml](pyproject.toml) 将仓库根目录映射为 Python 包 `wdn_ld`，各阶段目录作为其子包（如 `wdn_ld.leak_detection.methods`、`wdn_ld.datasets.*`、`wdn_ld.leak_localization.methods.sarll`），命令行和 Notebook 使用同一套导入路径。在仓库根目录使用 Python 3.9 或 3.10 安装可编辑包。运行 Notebook 时使用 `python -m pip install -e ".[notebooks]"`，再选择该环境的内核。
 
@@ -39,8 +39,8 @@ python -m wdn_ld.leak_detection.methods --help
 python -m wdn_ld.leak_detection.methods run all
 ~~~
 
-- `python -m wdn_ld.leak_detection.methods prepare` 拼接年度压力特征与真值。`python -m wdn_ld.leak_detection.methods dhfc` 从年度仿真和泵模型重算压力特征并拼接输入。
-- `python -m wdn_ld.leak_detection.methods sfli baseline` 生成 AB/C 识别包。`python -m wdn_ld.leak_detection.methods localization-evaluation baseline` 读取同一运行编号的告警压力，输出定位明细和检测评分。用 `2019`、`transfer` 或 `all` 切换实验。
+- `python -m wdn_ld.leak_detection.methods prepare` 拼接年度压力特征与真值。`python -m wdn_ld.leak_detection.methods dhfc` 从年度仿真和泵模型重算压力特征并拼接输入。`python -m wdn_ld.leak_detection.methods detect --network ideal --period 2018_2019` 运行完整 DHFC+SFLI 检测流程并保存两区统一结果。
+- `python -m wdn_ld.leak_detection.methods sfli baseline` 为七组实验中的指定案例生成 AB/C 统一检测结果（`experimental_results/leak_detection/leak_detection_<network>_<period>_<variant>_<zone>.pickle`）。`python -m wdn_ld.leak_detection.methods localization-evaluation baseline` 读取同一运行编号与场景的统一检测结果中的 `alarm_pressure_diff`，输出定位明细和检测评分。用 `2019`、`transfer` 或 `all` 切换实验。
 - `python -m wdn_ld.leak_detection.methods ablation` 运行主稿四组消融。`python -m wdn_ld.leak_detection.methods report --from-localization` 可从历史定位明细重建评分。`report --run` 汇总当前运行的评分。
 - `python -m wdn_ld.leak_detection.methods generate-annual --all` 从两份年度泄漏配置和 Model/Real INP 生成八组年度水力数据。可用 `--dry-run` 查看计划；使用独立的 `WDN_RUN_ID`，不覆盖历史数据。详见[年度数据生成](datasets/README.md#年度数据生成)。
 - `python -m wdn_ld.datasets.l_town.scenario_generation.simulation.annual --config pump_calibration_C.yalm` 生成 AB 区泄漏场景。将配置换为 `pump_calibration_AB.yalm` 即可生成 C 区泄漏场景。详见[水泵响应校准场景](datasets/README.md#水泵响应校准场景)。
@@ -53,7 +53,7 @@ python -m wdn_ld.leak_detection.methods run all
 
 `WDN_RUN_ID` 默认为 `local`。在 PowerShell 执行 `$env:WDN_RUN_ID = "ltown-2019-reproduction"` 可将同一实验的阶段文件和共享文件归到相同运行编号。`WDN_RUN_ROOT` 可将这套运行目录结构写到另一个位置。`WDN_DATA_ROOT` 可指向同结构的外部 `datasets/`，其中应有 `l_town/network_models`、`l_town/benchmark_observations` 与 `l_town/simulated_scenarios`。相对路径以仓库根解析。
 
-检测缓存位于 `leak_detection/cache/`。`prepare` 和 `dhfc` 合并两年的漏量真值，`sfli` 将两区告警写入 `detection_to_localization/<run_id>/`。RFLOMA 定位评估读取同一运行编号的告警和 `experimental_results/leak_localization/sensor_sort.pickle`。
+检测缓存位于 `leak_detection/cache/`。`prepare` 和 `dhfc` 合并两年的漏量真值；`sfli` 与 `detect` 将两区检测结果写入 `experimental_results/leak_detection/leak_detection_<network>_<period>_<variant>_<zone>.pickle`，其中包含实际参数、起始/报警时间表和报警压力差。RFLOMA 定位评估读取这些统一结果及 `experimental_results/leak_localization/sensor_sort.pickle`；历史 `detection_to_localization` 归档仅供旧图表只读复现。
 
 定位缓存位于 `leak_localization/cache/`。单漏压力差和漏量用于计算灵敏度，多漏压力差和漏量用于 SARLL 并发定位。详见[定位文件及重建方法](experimental_results/leak_localization/README.md)。
 

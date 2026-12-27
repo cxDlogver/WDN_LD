@@ -3,16 +3,29 @@
 from dataclasses import dataclass
 
 from wdn_ld.datasets.l_town.metadata import leak_2019_data, leak_data
-from wdn_ld.leak_detection.methods.paths import network_path, pressure_filename
+from wdn_ld.leak_detection.methods.paths import (
+    leakage_detection_filename,
+    network_path,
+    pressure_filename,
+)
 
 
 @dataclass(frozen=True)
 class ExperimentCase:
-    pressure_file: str
+    network: str = "ideal"
+    period: str = "2018_2019"
     prefix: str = ""
     real_network: bool = False
     single_year: bool = False
     variant: str = "full"
+
+    @property
+    def status(self):
+        return "raw" if self.variant == "no-correction" else "corrected"
+
+    @property
+    def pressure_file(self):
+        return pressure_filename(self.network, self.period, self.status)
 
     @property
     def model_path(self):
@@ -31,22 +44,22 @@ class ExperimentCase:
     def score_file(self):
         return f"{self.prefix}leak_detection_ABC.pickle"
 
-    def handoff_file(self, zone):
-        return f"{self.prefix}leak_identification_{zone}.pickle"
+    def detection_file(self, zone):
+        return leakage_detection_filename(self.network, self.period, self.variant, zone)
 
     def location_file(self, zone):
         return f"{self.prefix}leak_location_{zone}.pickle"
 
 
 CASES = {
-    "baseline": ExperimentCase(pressure_filename("ideal", None, "corrected")),
-    "no-correction": ExperimentCase(pressure_filename("ideal", None, "raw"), "no_cor_"),
-    "no-removal": ExperimentCase(pressure_filename("ideal", None, "corrected"), "no_re_", variant="no-removal"),
-    "no-fis": ExperimentCase(pressure_filename("ideal", None, "corrected"), "no_fis_", variant="no-fis"),
-    "no-state": ExperimentCase(pressure_filename("ideal", None, "corrected"), "no_state_", variant="no-state"),
-    "transfer": ExperimentCase(pressure_filename("real", None, "corrected"), "real_", real_network=True),
+    "baseline": ExperimentCase(),
+    "no-correction": ExperimentCase(prefix="no_cor_", variant="no-correction"),
+    "no-removal": ExperimentCase(prefix="no_re_", variant="no-removal"),
+    "no-fis": ExperimentCase(prefix="no_fis_", variant="no-fis"),
+    "no-state": ExperimentCase(prefix="no_state_", variant="no-state"),
+    "transfer": ExperimentCase(network="real", prefix="real_", real_network=True),
     "2019": ExperimentCase(
-        pressure_filename("ideal", 2019, "corrected"), "2019_", real_network=True, single_year=True
+        period="2019", prefix="2019_", real_network=True, single_year=True,
     ),
 }
 ZONES = ("AB", "C")

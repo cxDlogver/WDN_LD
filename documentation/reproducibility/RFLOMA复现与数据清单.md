@@ -20,9 +20,10 @@
 | [data_preprocessing/](../../datasets/data_preprocessing/) | 将仿真工作簿转换为同名场景的测量缓存，并合并漏量真值。 |
 | [pressure_correction_workflow.py](../../leak_detection/methods/dynamic_hydraulic_feature_correction/pressure_correction_workflow.py) · [leakage_truth.py](../../datasets/data_preprocessing/leakage_truth.py) | 生成年度与跨年压力差表，并合并两年漏量真值。 |
 | [dynamic_hydraulic_feature_correction/](../../leak_detection/methods/dynamic_hydraulic_feature_correction/) | 训练泵响应模型并计算/扣除泵响应压力。 |
-| [sequential_fuzzy_leakage_identification/](../../leak_detection/methods/sequential_fuzzy_leakage_identification/) | 运行多尺度模糊推理和门控累积，按反馈更新压力基线，写出 AB/C 告警日、日压力及告警压力。 |
-| [localization_evaluation/](../../leak_detection/methods/localization_evaluation/) | 从告警压力匹配单管模板，计算重心和真实事件命中，生成定位明细和合并评分。 |
-| [ablation_studies/](../../leak_detection/methods/ablation_studies/) | 管理消融组顺序和表头，提供传统 CUSUM 与关闭噪声容忍的检测变体。 |
+| [sequential_fuzzy_leakage_identification/](../../leak_detection/methods/sequential_fuzzy_leakage_identification/) | 运行多尺度模糊推理、序贯状态与门控累积，按反馈更新压力基线；`sequential_detector.py` 管理 SFLI 参数并返回统一检测结果与记录。 |
+| [leakage_detection_workflow.py](../../leak_detection/methods/leakage_detection_workflow.py) | 完整检测入口，按需准备 DHFC 压力特征，调用 AB/C 两区 SFLI 并保存统一格式结果。 |
+| [localization_evaluation/](../../leak_detection/methods/localization_evaluation/) | 从统一检测结果的 `alarm_pressure_diff` 匹配单管模板，计算重心和真实事件命中，生成定位明细和合并评分。 |
+| [ablation_studies/](../../leak_detection/methods/ablation_studies/) | 管理消融组顺序和表头，提供传统 CUSUM、关闭噪声容忍、无修正及无移除基线反馈的检测变体适配与保存。 |
 
 ## 输入与加工过程
 
@@ -53,7 +54,7 @@
 
 | 层级 | 文件 | 内容 |
 | --- | --- | --- |
-| 检测交接 | `<prefix>leak_identification_{AB,C}.pickle` | 逐传感器推理、日压力、告警日压力和告警时间表。 当次交接位于 `leak_detection/cache/detection_to_localization/<run_id>/`。 [历史图表输入](../../experimental_results/historical/detection_to_localization/) |
+| 统一检测结果 | `leak_detection_<network>_<period>_<variant>_{AB,C}.pickle` | 位于 `experimental_results/leak_detection/`。普通字典包含 `zone`、`network`、`period`、`variant`、实际生效 `sfli_params`、`leak_start_records`、`alarm_records`、`detection_pressure_diff`、`alarm_pressure_diff`，可选 `details`。定位评估直接读取 `alarm_pressure_diff`。历史 `<prefix>leak_identification_{AB,C}.pickle` 交接包仅在 [历史图表输入](../../experimental_results/historical/detection_to_localization/) 中只读保留。 |
 | 定位 | `<prefix>leak_location_{AB,C}.pickle` | 重心、匹配管段、距离和区域评分。主组保存管段权重。旧 CUSUM 和 `no-state` 有各自的 pickle 布局，报表兼容两种历史日期结构。 [RFLOMA 定位明细](../../leak_localization/analysis_outputs/historical/rfloma/) |
 | 联合评分 | `<prefix>leak_detection_ABC.pickle` | AB/C 事件表、TP、FP、总事件数、节水收益、巡检成本和经济得分。`ablation.csv`包含主稿四组，`transform.csv`包含 Ideal/Real。`experiment_summary.csv`由现行报表入口生成。 [RFLOMA 检测评分](../../leak_detection/analysis_outputs/historical/rfloma/) |
 | 论文图与对比表 | `detection_table.csv`、`detection_table_real.csv`、消融图、时间线、期刊图件 | 投稿作图使用 `methods/paper_figures.ipynb`。从输入开始的实验复现使用 `methods/experiment.ipynb`。运行输出进入各阶段的 `analysis_outputs/runs/<run_id>/`。 [归档图表和 CSV](../../leak_detection/analysis_outputs/historical/figures/) · [定位图](../../leak_localization/analysis_outputs/historical/figures/) |
@@ -81,6 +82,9 @@ $env:WDN_RUN_ID = "rfloma-staged"
 python -m wdn_ld.leak_detection.methods sfli baseline
 python -m wdn_ld.leak_detection.methods localization-evaluation baseline
 
+# 或直接运行完整 DHFC+SFLI 检测流程（保存 2018_2019 Ideal 两区正式结果）
+python -m wdn_ld.leak_detection.methods detect --network ideal --period 2018_2019
+
 # 单独运行主稿四组和生成其消融表
 $env:WDN_RUN_ID = "rfloma-ablation"
 python -m wdn_ld.leak_detection.methods ablation
@@ -88,7 +92,7 @@ python -m wdn_ld.leak_detection.methods ablation
 
 `report` 默认读取七组归档评分。`report --run` 从指定运行编号汇总结果。`prepare --export-pressure-csv` 可在检测结果目录导出四份与跨年压力表同名的 CSV。`python -m wdn_ld.leak_detection.methods dhfc` 读取当前泵模型和年度仿真工作簿或缓存，重算年度压力再合并输入。归档泵模型来自 scikit-learn 1.3 系列，项目使用 1.3.2。历史论文复现以归档年度特征和已记录的案例输入为依据。
 
-按论文章节拆分后，七组复跑的 14 份告警交接包、14 份定位明细和 7 份联合评分与拆分前的运行一致。消融和迁移 CSV 与历史版本逐字节一致。DHFC 从原有仿真缓存和泵模型重算的 12 份压力表与归档数值一致。 [复跑汇总](../../leak_detection/analysis_outputs/runs/rfloma-paper-stages-20261210/rfloma/experiment_summary.csv) · [复跑消融表](../../leak_detection/analysis_outputs/runs/rfloma-paper-stages-20261210/rfloma/ablation.csv) · [复跑定位明细](../../leak_localization/analysis_outputs/runs/rfloma-paper-stages-20261210/rfloma/)
+按论文章节拆分后，七组历史复跑的 14 份旧格式告警交接包、14 份定位明细和 7 份联合评分与拆分前的运行一致；这些旧交接包只作为历史图表只读输入保留。现行检测链路改为在 `experimental_results/leak_detection/` 保存统一检测结果字典（见上表），检测算法与默认参数保持原行为。消融和迁移 CSV 与历史版本逐字节一致。DHFC 从原有仿真缓存和泵模型重算的 12 份压力表与归档数值一致。 [复跑汇总](../../leak_detection/analysis_outputs/runs/rfloma-paper-stages-20261210/rfloma/experiment_summary.csv) · [复跑消融表](../../leak_detection/analysis_outputs/runs/rfloma-paper-stages-20261210/rfloma/ablation.csv) · [复跑定位明细](../../leak_localization/analysis_outputs/runs/rfloma-paper-stages-20261210/rfloma/)
 
 ## 数据清理边界
 

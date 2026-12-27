@@ -36,10 +36,27 @@ def _correct_pressure(args):
 
 
 def _identify(args):
-    from wdn_ld.leak_detection.methods.sequential_fuzzy_leakage_identification.monitoring import identify_case
+    if args.network or args.period:
+        from wdn_ld.leak_detection.methods.leakage_detection_workflow import run_leakage_detection
+
+        run_leakage_detection(args.network or "ideal", args.period or "2018_2019")
+        return
+    from wdn_ld.leak_detection.methods.rfloma.experiment import detect_case
 
     for name in CASES if args.case == "all" else (args.case,):
-        identify_case(name)
+        detect_case(name)
+
+
+def _detect(args):
+    from wdn_ld.leak_detection.methods.leakage_detection_workflow import run_leakage_detection
+
+    run_leakage_detection(
+        args.network,
+        args.period,
+        return_details=args.return_details,
+        save_results=not args.no_save,
+        rebuild_pressure=args.rebuild_pressure,
+    )
 
 
 def _evaluate(args):
@@ -77,8 +94,30 @@ def main(argv=None):
                            help="Write the four derived pressure tables as CSV.")
         stage.set_defaults(handler=handler)
 
+    sfli = stages.add_parser(
+        "sfli", help="Identify daily leakage alarms and save unified zone results.",
+        description="Identify daily leakage alarms and save unified zone results.",
+    )
+    sfli.add_argument("case", nargs="?", default="baseline", choices=(*CASES, "all"))
+    sfli.add_argument("--network", choices=("ideal", "real"), default=None,
+                      help="Run formal detection for this network instead of a case.")
+    sfli.add_argument("--period", choices=("2018", "2019", "2018_2019"), default=None,
+                      help="Run formal detection for this period instead of a case.")
+    sfli.set_defaults(handler=_identify)
+
+    detect = stages.add_parser(
+        "detect", help="Run the complete DHFC and SFLI detection workflow.",
+        description="Run the complete DHFC and SFLI detection workflow.",
+    )
+    detect.add_argument("--network", choices=("ideal", "real"), default="ideal")
+    detect.add_argument("--period", choices=("2018", "2019", "2018_2019"), default="2018_2019")
+    detect.add_argument("--no-save", action="store_true", help="Skip saving detection results.")
+    detect.add_argument("--return-details", action="store_true", help="Return and save process details.")
+    detect.add_argument("--rebuild-pressure", action="store_true",
+                        help="Regenerate DHFC pressure features before detection.")
+    detect.set_defaults(handler=_detect)
+
     for name, help_text, handler in (
-        ("sfli", "Identify daily leakage alarms and save both zone handoffs.", _identify),
         ("localization-evaluation", "Evaluate alarms saved under the same run ID.", _evaluate),
         ("run", "Run identification and spatial evaluation end to end.", _run),
     ):

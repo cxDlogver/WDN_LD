@@ -24,7 +24,10 @@ class DetectionCacheTests(unittest.TestCase):
             self.assertEqual(path, self.cache / filename)
             path.touch()
             self.assertEqual(paths.prepared_input(filename), path)
-        for filename in ("pump_response_model_AB.pickle", "pressure_diff_ideal_2018_raw.pickle"):
+        for filename in (
+            "pump_response_model_AB.pickle", "pressure_diff_ideal_2018_raw.pickle",
+            "leak_detection_ideal_2018_2019_full_AB.pickle",
+        ):
             self.assertEqual(paths.prepared_output(filename),
                              self.out / "experimental_results/leak_detection" / filename)
         self.assertEqual(paths.prepared_output("Sensitivity_Matrix.pickle"),
@@ -32,24 +35,24 @@ class DetectionCacheTests(unittest.TestCase):
         self.assertFalse((self.out / "experimental_results/runs").exists())
         self.assertFalse((self.out / "leak_detection/analysis_inputs").exists())
 
-    def test_only_figures_may_reuse_historical_alarms(self):
+    def test_historical_handoffs_are_read_only_for_figures(self):
         file = "leak_identification_AB.pickle"
         archived = self.root / "experimental_results/historical/detection_to_localization" / file
         archived.parent.mkdir(parents=True)
         archived.touch()
         self.assertEqual(paths.handoff_input(file), archived)
-        self.assertFalse(paths.handoff_run_input(file).exists())
-        output = paths.handoff_output(file)
-        self.assertEqual(output, self.cache / "detection_to_localization/one" / file)
-        output.touch()
-        self.assertEqual(paths.handoff_run_input(file), output)
-        self.assertEqual(paths.handoff_input(file), output)
-        with patch.object(paths, "RUN_ID", "two"):
-            self.assertFalse(paths.handoff_run_input(file).exists())
-            self.assertEqual(paths.handoff_input(file), archived)
-        self.assertFalse((self.out / "experimental_results/runs").exists())
         with self.assertRaises(ValueError):
-            paths.handoff_output("../other.pickle")
+            paths.handoff_input("../other.pickle")
+        detection = paths.prepared_output(paths.leakage_detection_filename("ideal", "2018_2019", "full", "AB"))
+        detection.parent.mkdir(parents=True, exist_ok=True)
+        detection.touch()
+        self.assertEqual(
+            paths.leakage_detection_input("ideal", "2018_2019", "full", "AB"), detection
+        )
+        with patch.object(paths, "RUN_ID", "two"):
+            self.assertEqual(
+                paths.leakage_detection_input("ideal", "2018_2019", "full", "AB"), detection
+            )
 
     def test_previous_cache_locations_are_read_only_fallbacks(self):
         for filename, previous in (

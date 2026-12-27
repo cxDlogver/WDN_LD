@@ -7,7 +7,7 @@ from wdn_ld.leak_detection.methods.paths import DETECTION, output_directory, pre
 from deap import base, creator, tools, algorithms
 from wdn_ld.datasets.l_town.metadata import DMA_C_sensors, leak_2018_data, leak_2019_data
 from wdn_ld.leak_detection.methods.rfloma.diagnostics import ConcurrentLeakDiagnostic
-from wdn_ld.leak_detection.methods.sequential_fuzzy_leakage_identification.fuzzy_inference import init_fis_params
+from wdn_ld.leak_detection.methods.sequential_fuzzy_leakage_identification.sequential_detector import init_sfli_params
 from multiprocessing import Pool
 
 # ======================
@@ -70,7 +70,7 @@ def init_worker(fix_pressure_2018_, fix_pressure_2019_, select_sensors_):
 def fitness_function(individual):
     """计算个体的适应度（目标函数：最小化 -S）"""
     dma = "C" if global_select_sensors == DMA_C_sensors else "AB"
-    fis_params = init_fis_params(dma)
+    fis_params = init_sfli_params(dma)
     fis_params.update(zip(param_keys, individual))
     try:
         detector_2018 = ConcurrentLeakDiagnostic(
