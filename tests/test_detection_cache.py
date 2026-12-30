@@ -4,7 +4,7 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
-from wdn_ld.leak_detection.methods import paths
+from wdn_ld import paths
 
 
 class DetectionCacheTests(unittest.TestCase):
@@ -29,15 +29,15 @@ class DetectionCacheTests(unittest.TestCase):
             "leak_detection_ideal_2018_2019_full_AB.pickle",
         ):
             self.assertEqual(paths.prepared_output(filename),
-                             self.out / "experimental_results/leak_detection" / filename)
+                             self.out / "leak_detection/results" / filename)
         self.assertEqual(paths.prepared_output("Sensitivity_Matrix.pickle"),
-                         self.out / "experimental_results/leak_localization/Sensitivity_Matrix.pickle")
-        self.assertFalse((self.out / "experimental_results/runs").exists())
+                         self.out / "leak_localization/results/Sensitivity_Matrix.pickle")
+        self.assertFalse((self.out / "leak_localization/results/runs").exists())
         self.assertFalse((self.out / "leak_detection/analysis_inputs").exists())
 
     def test_historical_handoffs_are_read_only_for_figures(self):
         file = "leak_identification_AB.pickle"
-        archived = self.root / "experimental_results/historical/detection_to_localization" / file
+        archived = self.root / "leak_detection/results/historical/detection_to_localization" / file
         archived.parent.mkdir(parents=True)
         archived.touch()
         self.assertEqual(paths.handoff_input(file), archived)

@@ -9,7 +9,7 @@ from pathlib import Path
 
 import wntr
 
-from wdn_ld.leak_detection.methods.paths import CONFIG_ROOT, network_path, simulation_run_path
+from wdn_ld.paths import CONFIG_ROOT, network_path, simulation_run_path
 from wdn_ld.datasets.l_town.scenario_generation.simulation import annual
 
 

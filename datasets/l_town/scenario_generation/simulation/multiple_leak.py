@@ -4,7 +4,7 @@ import pickle
 import random
 
 from wdn_ld.datasets.l_town.metadata import DMA_AB_sensors
-from wdn_ld.leak_detection.methods.paths import prepared_input
+from wdn_ld.paths import prepared_input
 from wdn_ld.datasets.l_town.scenario_generation.simulation.batch_simulation import Case, add_options, historical_cases, run_cases
 
 

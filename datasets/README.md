@@ -667,7 +667,7 @@ python -m wdn_ld.datasets.l_town.scenario_generation.simulation.multiple_leak --
 
 ### 随机抽样
 
-多漏入口还支持从清单以外生成可重复的新管道组合。此模式需要[定位实验数据](../experimental_results/leak_localization/README.md)中的 `Sensitivity_Matrix.pickle`。程序按每根管道最大响应的传感器划分候选组，从 DMA AB 的不同组中各选一根管道，使用指定随机种子确定组合并排除重复。它与直接复现 CSV 清单是两种独立的生成方式。
+多漏入口还支持从清单以外生成可重复的新管道组合。此模式需要[定位实验数据](../leak_localization/results/README.md)中的 `Sensitivity_Matrix.pickle`。程序按每根管道最大响应的传感器划分候选组，从 DMA AB 的不同组中各选一根管道，使用指定随机种子确定组合并排除重复。它与直接复现 CSV 清单是两种独立的生成方式。
 
 ```powershell
 $env:WDN_RUN_ID = "random-42"
@@ -766,7 +766,7 @@ flow.index = pd.to_datetime(flow.index)
 print(pressure.shape, flow["PUMP_1"].head())
 ```
 
-[simulation_input()](../leak_detection/methods/paths.py) 按顺序查找当前运行的场景、`<WDN_DATA_ROOT>/l_town/simulated_scenarios/` 下的场景和 `<WDN_DATA_ROOT>/history/l_town/simulated_scenarios/` 下的本地归档。默认数据根为仓库内的 `datasets/`。
+[simulation_input()](../paths.py) 按顺序查找当前运行的场景、`<WDN_DATA_ROOT>/l_town/simulated_scenarios/` 下的场景和 `<WDN_DATA_ROOT>/history/l_town/simulated_scenarios/` 下的本地归档。默认数据根为仓库内的 `datasets/`。
 
 读取新生成的数据时，将 `scene` 指向对应运行编号下的场景目录即可。完整复现应核实时间范围、采样点数、事件数、传感器列和物理量单位；对于同一配置生成的产物，还应核对实际 INP 与配置的哈希。若需要与已有工作簿比较，应按时间戳和列名对齐后进行数值比较，而不是仅比较 Excel 文件大小或哈希。
 
@@ -803,7 +803,7 @@ datasets/data_preprocessing/pump_calibration_AB.pickle
 | 水泵响应校准 | `pump_calibration_C.pickle`、`pump_calibration_AB.pickle` | 2 | `pump_calibration_C` 为 AB 区泄漏、用于训练 C 区模型；`pump_calibration_AB` 为 C 区泄漏、用于训练 AB 区模型；两者均与 2018 年无漏基线配对。 |
 | 强漏遮蔽弱漏 | `strong_weak_leak_masking.pickle` | 1 | 验证强漏 `p461` 对弱漏 `p427` 识别的影响。 |
 
-单漏和多漏的 `Measurements.pickle` 由仿真器直接写入各样本目录。`benchmark_observations/` 下的观测工作簿和真值 CSV 也不在这 11 份缓存中。压力差、修正压力差和训练好的泵模型由[泄漏检测流程](../leak_detection/methods/目录结构与复现说明.md)生成，默认保存在 `experimental_results/leak_detection/`。
+单漏和多漏的 `Measurements.pickle` 由仿真器直接写入各样本目录。`benchmark_observations/` 下的观测工作簿和真值 CSV 也不在这 11 份缓存中。压力差、修正压力差和训练好的泵模型由[泄漏检测流程](../leak_detection/methods/目录结构与复现说明.md)生成，默认保存在 `leak_detection/results/`。
 
 ### 读取测量表
 
@@ -812,7 +812,7 @@ datasets/data_preprocessing/pump_calibration_AB.pickle
 ```python
 import pandas as pd
 from wdn_ld.datasets.data_preprocessing.measurements import read_dataset
-from wdn_ld.leak_detection.methods.paths import prepared_input, simulation_input
+from wdn_ld.paths import prepared_input, simulation_input
 
 name = "pump_calibration_AB"
 scene = simulation_input(name)
@@ -833,7 +833,7 @@ print(pressure.shape, pump_flow.head())
 
 ### 缓存复用与更新
 
-在 [检测实验 Notebook](../leak_detection/methods/experiment.ipynb) 中运行第 1、2 节，即可检查并查看这 11 组数据。第 1.1 节列出每个场景的工作簿、Pickle 和处理计划。第 1.2 节按场景检查五张测量表的时间轴、测点和漏量列，复用有效缓存。缓存缺失或无效时，从工作簿重新转换。缺少工作簿时，先调用 [annual.run](l_town/scenario_generation/simulation/annual.py) 按配置补做仿真，再校验和写入缓存。完整流程见 [measurement_overview.py](../leak_detection/methods/rfloma/measurement_overview.py)。
+在 [检测实验 Notebook](../experiments/RFLOMA/experiment.ipynb) 中运行第 1、2 节，即可检查并查看这 11 组数据。第 1.1 节列出每个场景的工作簿、Pickle 和处理计划。第 1.2 节按场景检查五张测量表的时间轴、测点和漏量列，复用有效缓存。缓存缺失或无效时，从工作簿重新转换。缺少工作簿时，先调用 [annual.run](l_town/scenario_generation/simulation/annual.py) 按配置补做仿真，再校验和写入缓存。完整流程见 [measurement_overview.py](../experiments/RFLOMA/measurement_overview.py)。
 
 第 2 节展示原始读数、场景均值、年度压力对照、水泵校准与强弱漏量。图片和 CSV 位于 `leak_detection/analysis_outputs/runs/<运行编号>/measurement_overview/`。这些图表使用修正前的测量数据，查看它们无需训练模型。
 
@@ -843,12 +843,12 @@ print(pressure.shape, pump_flow.head())
 - **读取本次运行生成的场景**时，若传入的工作簿位于 `<WDN_RUN_ROOT>/datasets/l_town/simulated_scenarios/runs/<WDN_RUN_ID>/<场景名>/`，会重新转换并更新同名缓存。
 - **指定输出根目录**时，缓存写入 `<WDN_RUN_ROOT>/datasets/data_preprocessing/`。读取时优先查找该目录，再查找仓库内的同名缓存。相同输出根下的各个 `WDN_RUN_ID` 共用缓存。需要隔离不同版本时，请使用不同的 `WDN_RUN_ROOT`。
 
-若要逐个读取这 11 个场景并补齐缺少的缓存，可遍历 [paths.py](../leak_detection/methods/paths.py) 中的 `PREPROCESSING_INPUTS`。以下代码按上述规则复用或更新缓存，不运行水力仿真或模型训练。`python -m wdn_ld.leak_detection.methods prepare` 用于拼接已有年度压力差和漏量真值，不会批量转换工作簿。
+若要逐个读取这 11 个场景并补齐缺少的缓存，可遍历 [paths.py](../paths.py) 中的 `PREPROCESSING_INPUTS`。以下代码按上述规则复用或更新缓存，不运行水力仿真或模型训练。`python -m wdn_ld.leak_detection.methods prepare` 用于拼接已有年度压力差和漏量真值，不会批量转换工作簿。
 
 ```python
 from pathlib import Path
 from wdn_ld.datasets.data_preprocessing.measurements import read_dataset
-from wdn_ld.leak_detection.methods.paths import PREPROCESSING_INPUTS, prepared_input, simulation_input
+from wdn_ld.paths import PREPROCESSING_INPUTS, prepared_input, simulation_input
 
 for filename in sorted(PREPROCESSING_INPUTS):
     name = Path(filename).stem
@@ -857,7 +857,7 @@ for filename in sorted(PREPROCESSING_INPUTS):
     print(prepared_input(filename))
 ```
 
-单漏和多漏批量仿真的压力差与漏量由定位代码汇总到 `leak_localization/cache/`。管段响应模板、灵敏度矩阵和聚类表位于 `experimental_results/leak_localization/`，详见[定位实验数据](../experimental_results/leak_localization/README.md)。
+单漏和多漏批量仿真的压力差与漏量由定位代码汇总到 `leak_localization/cache/`。管段响应模板、灵敏度矩阵和聚类表位于 `leak_localization/results/`，详见[定位实验数据](../leak_localization/results/README.md)。
 
 ## 外部基准
 

@@ -6,9 +6,9 @@ from unittest.mock import patch
 
 import pandas as pd
 
-from wdn_ld.leak_detection.methods import paths
+from wdn_ld import paths
 from wdn_ld.leak_detection.methods.dynamic_hydraulic_feature_correction.pump_response_model import _difference_inputs
-from wdn_ld.leak_detection.methods.rfloma import measurement_overview as overview
+from wdn_ld.experiments.RFLOMA.offline import measurement_overview as overview
 from wdn_ld.datasets.l_town.scenario_generation.simulation import annual
 
 

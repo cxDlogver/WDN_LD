@@ -2,7 +2,7 @@
 
 import pandas as pd
 
-from wdn_ld.leak_detection.methods.paths import prepared_input, prepared_output
+from wdn_ld.paths import prepared_input, prepared_output
 
 YEARS = (2018, 2019)
 

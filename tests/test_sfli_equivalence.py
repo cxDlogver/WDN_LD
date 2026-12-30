@@ -6,7 +6,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from wdn_ld.leak_detection.methods.ablation_studies.detectors import run_no_state
+from wdn_ld.experiments.RFLOMA.ablation_studies.detectors import run_no_noise_tolerance
 from wdn_ld.leak_detection.methods.sequential_fuzzy_leakage_identification.sequential_detector import (
     detect_leakage,
 )
@@ -174,11 +174,11 @@ class SFLIEquivalenceTests(unittest.TestCase):
         self.assertTrue(plain.alarm_records.equals(detailed.alarm_records))
         self.assertEqual(plain.sfli_params, detailed.sfli_params)
 
-    def test_no_state_matches_legacy_and_variant(self):
+    def test_no_noise_tolerance_matches_legacy_and_variant(self):
         case = self.cases["ab_no_state"]
         result = self.results["ab_no_state"]
         self._assert_matches_legacy(case, result)
-        variant = run_no_state(case["input"], zone="AB", params=case["params"], sensors=case["sensors"])
+        variant = run_no_noise_tolerance(case["input"], zone="AB", params=case["params"], sensors=case["sensors"])
         pd.testing.assert_frame_equal(variant.detection_pressure_diff, result.detection_pressure_diff)
         self.assertTrue(variant.alarm_records.equals(result.alarm_records))
         self.assertFalse(variant.sfli_params["tolerate_noise"])

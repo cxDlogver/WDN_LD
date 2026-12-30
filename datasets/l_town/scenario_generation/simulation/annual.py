@@ -17,7 +17,7 @@ import pandas as pd
 import wntr
 import yaml
 
-from wdn_ld.leak_detection.methods.paths import CONFIG_ROOT, network_path, simulation_run_path
+from wdn_ld.paths import CONFIG_ROOT, network_path, simulation_run_path
 
 
 def load_config(filename):

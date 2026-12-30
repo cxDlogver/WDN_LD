@@ -11,12 +11,12 @@ import pandas as pd
 
 from wdn_ld.datasets.l_town.metadata import DMA_AB_sensors, DMA_C_sensors
 from wdn_ld.leak_detection.methods import __main__ as cli
-from wdn_ld.leak_detection.methods import paths
-from wdn_ld.leak_detection.methods.ablation_studies import detectors, workflow as ablation_workflow
-from wdn_ld.leak_detection.methods.ablation_studies.detectors import detect_variant
+from wdn_ld import paths
+from wdn_ld.experiments.RFLOMA.ablation_studies import detectors, workflow as ablation_workflow
+from wdn_ld.experiments.RFLOMA.ablation_studies.detectors import detect_variant
 from wdn_ld.leak_detection.methods.dynamic_hydraulic_feature_correction import pressure_correction_workflow as dhfc
 from wdn_ld.leak_detection.methods.leakage_detection_workflow import run_leakage_detection
-from wdn_ld.leak_detection.methods.localization_evaluation import workflow as localization_workflow
+from wdn_ld.experiments.RFLOMA import evaluation as localization_workflow
 from wdn_ld.leak_detection.methods.sequential_fuzzy_leakage_identification.sequential_detector import (
     detect_leakage,
 )
@@ -100,11 +100,71 @@ class PreparePressureFeaturesTests(IsolatedPathsTestCase):
             dhfc.prepare_pressure_features("ideal", "2018_2019", rebuild=True)
         self.assertEqual(calls, [("ideal", 2018), ("ideal", 2019)])
 
+    def test_rebuilt_combined_reads_active_output_not_repository_fallback(self):
+        self._write_all_annual()
+        for status in ("raw", "corrected"):
+            stale = (
+                paths.REPOSITORY
+                / "leak_detection/results"
+                / paths.pressure_filename("ideal", None, status)
+            )
+            stale.parent.mkdir(parents=True, exist_ok=True)
+            pd.to_pickle(
+                pd.DataFrame({"n1": [999.0]}, index=pd.DatetimeIndex(["2018-01-01"])),
+                stale,
+            )
+
+        def fake_generate(network="ideal", year=2018, **kwargs):
+            self._write_fake_annual(network, year, "raw")
+            self._write_fake_annual(network, year, "corrected")
+
+        with patch.object(dhfc, "generate_pressure_features", side_effect=fake_generate):
+            combined = dhfc.prepare_pressure_features("ideal", "2018_2019", rebuild=True)
+        self.assertEqual(list(combined["n1"]), [2018.0, 2019.0])
+
     def test_invalid_scenario_arguments(self):
         with self.assertRaises(ValueError):
             dhfc.prepare_pressure_features("other", "2018")
         with self.assertRaises(ValueError):
             dhfc.prepare_pressure_features("ideal", "2020")
+
+    def test_prediction_uses_prediction_warmup_not_training_warmup(self):
+        warmups = []
+        index = pd.date_range("2020-01-01", periods=3, freq="D")
+        raw = pd.DataFrame({"n1": [0.0, 1.0, 2.0], "n54": [0.0, 1.0, 2.0]}, index=index)
+        flow = pd.Series([0.0, 1.0, 2.0], index=index)
+
+        def fake_predict(model, pressure, pump_flow, **kwargs):
+            warmups.append(kwargs.get("warmup"))
+            return pd.Series(0.0, index=pressure.index)
+
+        with patch.object(dhfc, "predict_pump_response", side_effect=fake_predict):
+            corrected, _, _ = dhfc._predict_correction({"n1": object(), "n54": object()}, raw, flow)
+        self.assertEqual(warmups, [0, 0])
+        pd.testing.assert_frame_equal(corrected, raw)
+
+    def test_run_forwards_retrain_and_workbook_options(self):
+        with patch.object(dhfc, "prepare_pump_models") as prepare, \
+                patch.object(dhfc, "generate_pressure_features") as generate, \
+                patch.object(dhfc, "combine_pressure_features", return_value=["combined"]) as combine:
+            result = dhfc.run(
+                retrain_models=True,
+                refresh_measurements=True,
+                mse_backend="sklearn",
+                runtime_path="ucrt.dll",
+                export_pressure_csv=True,
+            )
+        self.assertEqual(result, ["combined"])
+        self.assertEqual([call.kwargs["zone"] for call in prepare.call_args_list], ["AB", "C"])
+        for call in prepare.call_args_list:
+            self.assertTrue(call.kwargs["retrain"])
+            self.assertTrue(call.kwargs["refresh_measurements"])
+            self.assertEqual(call.kwargs["mse_backend"], "sklearn")
+            self.assertEqual(call.kwargs["runtime_path"], "ucrt.dll")
+        self.assertEqual(len(generate.call_args_list), 4)
+        for call in generate.call_args_list:
+            self.assertTrue(call.kwargs["refresh_measurements"])
+        combine.assert_called_once_with(export_pressure_csv=True)
 
 
 class LeakageDetectionWorkflowTests(IsolatedPathsTestCase):
@@ -204,15 +264,36 @@ class CommandLineTests(unittest.TestCase):
                 rebuild_pressure=True,
             )
 
+    def test_dhfc_command_forwards_workbook_and_backend_options(self):
+        with patch.object(dhfc, "run") as run, \
+                patch("wdn_ld.datasets.data_preprocessing.leakage_truth.merge_leakage_demands"):
+            cli.main([
+                "dhfc", "--from-workbooks", "--retrain-models",
+                "--mse-backend", "sklearn", "--ucrt", "ucrt.dll",
+            ])
+        run.assert_called_once_with(
+            export_pressure_csv=False,
+            retrain_models=True,
+            refresh_measurements=True,
+            mse_backend="sklearn",
+            runtime_path=Path("ucrt.dll"),
+        )
+
     def test_sfli_command_with_network_period_and_case(self):
         with patch(
             "wdn_ld.leak_detection.methods.leakage_detection_workflow.run_leakage_detection"
         ) as run:
             cli.main(["sfli", "--network", "real", "--period", "2018"])
             run.assert_called_once_with("real", "2018")
-        with patch("wdn_ld.leak_detection.methods.rfloma.experiment.detect_case") as detect_case:
+        with patch("wdn_ld.experiments.RFLOMA.experiment.detect_case") as detect_case:
             cli.main(["sfli", "baseline"])
             detect_case.assert_called_once_with("baseline")
+        with patch("wdn_ld.experiments.RFLOMA.experiment.detect_case") as detect_case:
+            cli.main(["sfli", "no-fuzzy-inference"])
+            detect_case.assert_called_once_with("no-fuzzy-inference")
+        with patch("wdn_ld.experiments.RFLOMA.experiment.detect_case") as detect_case:
+            cli.main(["sfli", "no-fis"])
+            detect_case.assert_called_once_with("no-fuzzy-inference")
 
 
 class AblationVariantTests(IsolatedPathsTestCase):
@@ -220,20 +301,43 @@ class AblationVariantTests(IsolatedPathsTestCase):
         super().setUp()
         self.pressure = synthetic_pressure()
 
-    def test_full_and_no_removal_share_detection_and_differ_in_alarm_pressure(self):
+    def test_full_and_no_baseline_rectification_share_detection_and_differ_in_alarm_pressure(self):
         full = detect_variant(self.pressure, zone="C", variant="full")
-        no_removal = detect_variant(self.pressure, zone="C", variant="no-removal")
-        pd.testing.assert_frame_equal(full.detection_pressure_diff, no_removal.detection_pressure_diff)
-        self.assertTrue(full.leak_start_records.equals(no_removal.leak_start_records))
-        self.assertTrue(full.alarm_records.equals(no_removal.alarm_records))
-        daily = self.pressure.resample("D").mean()
-        times = list(no_removal.alarm_records["alarm_time"])
+        no_rectification = detect_variant(
+            self.pressure, zone="C", variant="no-baseline-rectification"
+        )
         pd.testing.assert_frame_equal(
-            no_removal.alarm_pressure_diff, daily.loc[times, list(DMA_C_sensors)].astype(float)
+            full.detection_pressure_diff, no_rectification.detection_pressure_diff
+        )
+        self.assertTrue(full.leak_start_records.equals(no_rectification.leak_start_records))
+        self.assertTrue(full.alarm_records.equals(no_rectification.alarm_records))
+        daily = self.pressure.resample("D").mean()
+        times = list(no_rectification.alarm_records["alarm_time"])
+        pd.testing.assert_frame_equal(
+            no_rectification.alarm_pressure_diff,
+            daily.loc[times, list(DMA_C_sensors)].astype(float),
         )
 
-    def test_no_state_disables_noise_tolerance(self):
-        result = detect_variant(self.pressure, zone="AB", variant="no-state")
+    def test_legacy_variants_match_canonical_variants(self):
+        for old_name, new_name in (
+            ("no-correction", "no-dhfc-correction"),
+            ("no-removal", "no-baseline-rectification"),
+            ("no-fis", "no-fuzzy-inference"),
+            ("no-state", "no-noise-tolerance"),
+        ):
+            with self.subTest(old_name=old_name):
+                old = detect_variant(self.pressure, zone="C", variant=old_name)
+                new = detect_variant(self.pressure, zone="C", variant=new_name)
+                pd.testing.assert_frame_equal(
+                    old.detection_pressure_diff, new.detection_pressure_diff
+                )
+                pd.testing.assert_frame_equal(
+                    old.alarm_pressure_diff, new.alarm_pressure_diff
+                )
+                self.assertTrue(old.alarm_records.equals(new.alarm_records))
+
+    def test_no_noise_tolerance_disables_noise_tolerance(self):
+        result = detect_variant(self.pressure, zone="AB", variant="no-noise-tolerance")
         self.assertFalse(result.sfli_params["tolerate_noise"])
         expected = detect_leakage(
             self.pressure, zone="AB", params={"tolerate_noise": False},
@@ -241,8 +345,8 @@ class AblationVariantTests(IsolatedPathsTestCase):
         pd.testing.assert_frame_equal(result.detection_pressure_diff, expected.detection_pressure_diff)
         self.assertTrue(result.alarm_records.equals(expected.alarm_records))
 
-    def test_no_fis_runs_cusum_and_returns_result_protocol(self):
-        result = detectors.run_no_fis(self.pressure, zone="C")
+    def test_no_fuzzy_inference_runs_cusum_and_returns_result_protocol(self):
+        result = detectors.run_no_fuzzy_inference(self.pressure, zone="C")
         self.assertEqual(result.zone, "C")
         self.assertEqual(set(result.alarm_pressure_diff.index), set(result.alarm_records["alarm_time"]))
         self.assertTrue(result.leak_start_records.empty)
@@ -259,16 +363,16 @@ class AblationVariantTests(IsolatedPathsTestCase):
             0.0, index=pd.date_range("2020-01-01", periods=5, freq="D"),
             columns=list(DMA_C_sensors),
         )
-        empty = detectors.run_no_fis(zero, zone="C")
+        empty = detectors.run_no_fuzzy_inference(zero, zone="C")
         self.assertTrue(empty.alarm_records.empty)
         self.assertTrue(empty.alarm_pressure_diff.empty)
 
-    def test_no_fis_zero_series_has_no_alarms(self):
+    def test_no_fuzzy_inference_zero_series_has_no_alarms(self):
         zero = pd.DataFrame(
             0.0, index=pd.date_range("2020-01-01", periods=5, freq="D"),
             columns=list(DMA_C_sensors),
         )
-        result = detectors.run_no_fis(zero, zone="C")
+        result = detectors.run_no_fuzzy_inference(zero, zone="C")
         self.assertTrue(result.alarm_records.empty)
         self.assertEqual(
             list(result.alarm_pressure_diff.columns), list(DMA_C_sensors)
@@ -278,7 +382,7 @@ class AblationVariantTests(IsolatedPathsTestCase):
         with self.assertRaises(ValueError):
             detect_variant(self.pressure, zone="C", variant="other")
 
-    def test_no_correction_uses_raw_pressure_file(self):
+    def test_no_dhfc_correction_uses_raw_pressure_file(self):
         raw_target = paths.prepared_output(paths.pressure_filename("ideal", "2018_2019", "raw"))
         corrected_target = paths.prepared_output(paths.pressure_filename("ideal", "2018_2019", "corrected"))
         raw_pressure = self.pressure.copy()
@@ -289,15 +393,31 @@ class AblationVariantTests(IsolatedPathsTestCase):
             ablation_workflow, "prepare_pressure_features", side_effect=AssertionError("reuse raw")
         ):
             results = ablation_workflow.run_detection_variant(
-                "ideal", "2018_2019", "no-correction", save_results=True,
+                "ideal", "2018_2019", "no-dhfc-correction", save_results=True,
             )
-        payload = pd.read_pickle(paths.leakage_detection_output("ideal", "2018_2019", "no-correction", "C"))
-        self.assertEqual(payload["variant"], "no-correction")
+        payload = pd.read_pickle(
+            paths.leakage_detection_output("ideal", "2018_2019", "no-dhfc-correction", "C")
+        )
+        self.assertEqual(payload["variant"], "no-dhfc-correction")
         self.assertEqual(list(payload["detection_pressure_diff"].columns), list(self.pressure.columns))
         self.assertAlmostEqual(
             float(payload["detection_pressure_diff"]["n1"].iloc[0]), 100.0
         )
         self.assertEqual(list(results), ["AB", "C"])
+
+    def test_legacy_variant_alias_writes_canonical_detection_file(self):
+        with patch.object(ablation_workflow, "prepare_pressure_features", return_value=self.pressure):
+            results = ablation_workflow.run_detection_variant(
+                "ideal", "2018_2019", "no-fis", save_results=True,
+            )
+        canonical = paths.leakage_detection_output(
+            "ideal", "2018_2019", "no-fuzzy-inference", "C"
+        )
+        legacy = paths.prepared_output("leak_detection_ideal_2018_2019_no-fis_C.pickle")
+        self.assertTrue(canonical.is_file())
+        self.assertFalse(legacy.exists())
+        self.assertEqual(list(results), ["AB", "C"])
+        self.assertEqual(pd.read_pickle(canonical)["variant"], "no-fuzzy-inference")
 
     def test_full_variant_delegates_to_workflow(self):
         with patch.object(ablation_workflow, "run_leakage_detection", return_value={"AB": "x"}) as run:
@@ -342,6 +462,29 @@ class LocalizationCaseReadTests(IsolatedPathsTestCase):
         for (alarm_pressure, variant), zone in zip(received, ("AB", "C")):
             self.assertEqual(variant, "full")
             pd.testing.assert_frame_equal(alarm_pressure, frames[zone])
+
+    def test_rescore_case_from_csv_falls_back_to_legacy_filename_only_in_explicit_dir(self):
+        with TemporaryDirectory() as temp:
+            source = Path(temp)
+            for zone in ("AB", "C"):
+                frame = pd.DataFrame({
+                    "alarm_time": ["2020-01-02"],
+                    "latest_leak_start_time": ["2020-01-01"],
+                    "x_center": [1.0],
+                    "y_center": [2.0],
+                })
+                frame.to_csv(
+                    source / f"single_centroid_locations_no_fis_{zone}.csv",
+                    index=False,
+                )
+            with patch.object(
+                localization_workflow, "evaluate_locations", return_value=("tables", "total")
+            ) as evaluate:
+                result = localization_workflow.rescore_case(
+                    localization_workflow.CASES["no-fuzzy-inference"], source, from_csv=True
+                )
+        self.assertEqual(result, ("tables", "total"))
+        evaluate.assert_called_once()
 
     def test_evaluate_case_requires_current_run_results(self):
         with patch.object(localization_workflow, "evaluation_inputs") as inputs:

@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from wdn_ld.leak_detection.methods.paths import prepared_input, prepared_output, save_pickle, simulation_run_path
+from wdn_ld.paths import prepared_input, prepared_output, save_pickle, simulation_run_path
 
 
 def time_indexed(table):

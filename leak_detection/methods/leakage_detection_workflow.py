@@ -4,7 +4,7 @@ from wdn_ld.datasets.l_town.metadata import DMA_AB_sensors, DMA_C_sensors
 from wdn_ld.leak_detection.methods.dynamic_hydraulic_feature_correction.pressure_correction_workflow import (
     prepare_pressure_features,
 )
-from wdn_ld.leak_detection.methods.paths import leakage_detection_output, save_pickle
+from wdn_ld.paths import leakage_detection_output, save_pickle
 from wdn_ld.leak_detection.methods.sequential_fuzzy_leakage_identification.sequential_detector import (
     detect_leakage,
     leakage_result_to_dict,

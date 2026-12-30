@@ -9,7 +9,7 @@ import pandas as pd
 from wdn_ld.datasets.data_preprocessing.leakage_truth import merge_leakage_demands
 from wdn_ld.datasets.data_preprocessing.measurements import read_dataset
 from wdn_ld.datasets.l_town.metadata import DMA_AB_sensors, DMA_C_sensors
-from wdn_ld.leak_detection.methods import paths
+from wdn_ld import paths
 from wdn_ld.leak_detection.methods.dynamic_hydraulic_feature_correction import pressure_correction_workflow as workflow
 
 
@@ -19,7 +19,7 @@ class PreprocessingTests(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name).resolve()
         self.output = self.root / "out/datasets/data_preprocessing"
-        self.results = self.root / "out/experimental_results/leak_detection"
+        self.results = self.root / "out/leak_detection/results"
         env = patch.multiple(paths, REPOSITORY=self.root, RUN_ROOT=self.root / "out",
                              RUN_ID="trial")
         env.start()
@@ -123,17 +123,18 @@ class PreprocessingTests(unittest.TestCase):
             with self.subTest(zone=zone):
                 read_names = []
 
-                def fake_read(name):
+                def fake_read(name, *, refresh=False):
                     read_names.append(name)
                     return {"name": name}
 
                 recorded = {}
 
-                def fake_train(reference, calibration_data, target_sensors):
+                def fake_train(reference, calibration_data, target_sensors, **kwargs):
                     recorded.update(
                         reference=reference["name"],
                         calibration=calibration_data["name"],
                         sensors=list(target_sensors),
+                        config=kwargs,
                     )
                     return {"fitted": zone}, {}
 
@@ -145,5 +146,50 @@ class PreprocessingTests(unittest.TestCase):
                 self.assertEqual(recorded["reference"], "no_leak_dataset_2018")
                 self.assertEqual(recorded["calibration"], calibration)
                 self.assertEqual(recorded["sensors"], list(sensors))
+                expected_config = {
+                    "AB": {
+                        "size": 0.7,
+                        "warmup": 0,
+                        "prediction_warmup": 0,
+                        "mse_backend": "paper",
+                        "runtime_path": None,
+                    },
+                    "C": {
+                        "size": 1.0,
+                        "warmup": 96,
+                        "prediction_warmup": 0,
+                        "mse_backend": "paper",
+                        "runtime_path": None,
+                    },
+                }[zone]
+                self.assertEqual(recorded["config"], expected_config)
                 target = self.results / f"pump_response_model_{zone}.pickle"
                 self.assertEqual(pd.read_pickle(target), {"fitted": zone})
+
+    def test_retrain_bypasses_existing_model_and_refreshes_measurements(self):
+        existing = paths.prepared_output("pump_response_model_AB.pickle")
+        pd.to_pickle({"n54": "old"}, existing)
+        read_calls = []
+        recorded = {}
+
+        def fake_read(name, *, refresh=False):
+            read_calls.append((name, refresh))
+            return {"name": name}
+
+        def fake_train(reference, calibration_data, target_sensors, **kwargs):
+            recorded["sensors"] = list(target_sensors)
+            return {"fitted": "new"}, {}
+
+        with patch.object(workflow, "_read_measurements", side_effect=fake_read), \
+                patch.object(workflow, "train_pump_models", side_effect=fake_train):
+            models = workflow.prepare_pump_models(
+                "AB", retrain=True, refresh_measurements=True,
+                mse_backend="paper", runtime_path="ucrt.dll",
+            )
+        self.assertEqual(models, {"fitted": "new"})
+        self.assertEqual(
+            read_calls,
+            [("no_leak_dataset_2018", True), ("pump_calibration_AB", True)],
+        )
+        self.assertEqual(recorded["sensors"], list(DMA_AB_sensors))
+        self.assertEqual(pd.read_pickle(existing), {"fitted": "new"})

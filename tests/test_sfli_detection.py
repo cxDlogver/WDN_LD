@@ -10,7 +10,7 @@ import numpy as np
 import pandas as pd
 
 from wdn_ld.datasets.l_town.metadata import DMA_AB_sensors, DMA_C_sensors
-from wdn_ld.leak_detection.methods import paths
+from wdn_ld import paths
 from wdn_ld.leak_detection.methods.sequential_fuzzy_leakage_identification.baseline_feedback import (
     apply_baseline_feedback,
 )
@@ -241,8 +241,12 @@ class LeakageDetectionPathsTests(unittest.TestCase):
             "leak_detection_ideal_2018_2019_full_AB.pickle",
         )
         self.assertEqual(
+            paths.leakage_detection_filename("real", "2018", "no-fuzzy-inference", "C"),
+            "leak_detection_real_2018_no-fuzzy-inference_C.pickle",
+        )
+        self.assertEqual(
             paths.leakage_detection_filename("real", "2018", "no-fis", "C"),
-            "leak_detection_real_2018_no-fis_C.pickle",
+            "leak_detection_real_2018_no-fuzzy-inference_C.pickle",
         )
         for args in (
             ("other", "2018", "full", "AB"),
@@ -258,13 +262,27 @@ class LeakageDetectionPathsTests(unittest.TestCase):
         target = paths.leakage_detection_output("ideal", "2018_2019", "full", "AB")
         self.assertEqual(
             target,
-            self.out / "experimental_results/leak_detection/leak_detection_ideal_2018_2019_full_AB.pickle",
+            self.out / "leak_detection/results/leak_detection_ideal_2018_2019_full_AB.pickle",
         )
         self.assertFalse(paths.leakage_detection_input("ideal", "2018_2019", "full", "AB").exists())
         paths.save_pickle(target, {"zone": "AB"})
         self.assertEqual(paths.leakage_detection_input("ideal", "2018_2019", "full", "AB"), target)
         with self.assertRaises(ValueError):
             paths.prepared_output("leak_detection_ideal_2018_unknown_AB.pickle")
+
+    def test_input_falls_back_to_legacy_variant_filename(self):
+        legacy = paths.prepared_output("leak_detection_real_2018_no-fis_C.pickle")
+        paths.save_pickle(legacy, {"variant": "no-fis"})
+        canonical = paths.leakage_detection_filename(
+            "real", "2018", "no-fuzzy-inference", "C"
+        )
+        self.assertFalse(
+            paths.prepared_input(canonical).is_file()
+        )
+        self.assertEqual(
+            paths.leakage_detection_input("real", "2018", "no-fuzzy-inference", "C"),
+            legacy,
+        )
 
 
 if __name__ == "__main__":

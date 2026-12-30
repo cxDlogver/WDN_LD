@@ -1,0 +1,91 @@
+{
+  "source": "RFLOMA paper results. Reference values used only after scoring.",
+  "tolerance": {
+    "economic_score_eur": 1e-06,
+    "coordinates_m": 1e-09,
+    "paper_axis_m": 1,
+    "paper_distance_m": 0.005
+  },
+  "totals": {
+    "alarm_days": 736,
+    "positions": 709,
+    "paper_event_rows": 66
+  },
+  "legacy_case_aliases": {
+    "no-correction": "no-dhfc-correction",
+    "no-removal": "no-baseline-rectification",
+    "no-fis": "no-fuzzy-inference",
+    "no-state": "no-noise-tolerance"
+  },
+  "cases": {
+    "2019": {
+      "positions": 45,
+      "tp": 23,
+      "total": 23,
+      "fp": 3,
+      "economic_score_eur": 452013.92169246357,
+      "billable_alarms": 45
+    },
+    "baseline": {
+      "positions": 73,
+      "alarm_records": 74,
+      "tp": 33,
+      "total": 33,
+      "fp": 3,
+      "economic_score_eur": 665707.8915670229,
+      "billable_alarms": 73
+    },
+    "no-dhfc-correction": {
+      "positions": 196,
+      "tp": 25,
+      "total": 33,
+      "fp": 68,
+      "economic_score_eur": 412376.3048306495,
+      "billable_alarms": 196
+    },
+    "no-baseline-rectification": {
+      "positions": 74,
+      "tp": 16,
+      "total": 33,
+      "fp": 2,
+      "economic_score_eur": 298607.5712992153,
+      "billable_alarms": 74
+    },
+    "no-fuzzy-inference": {
+      "positions": 178,
+      "tp": 17,
+      "total": 33,
+      "fp": 6,
+      "economic_score_eur": 265526.6458015939,
+      "billable_alarms": 178
+    },
+    "no-noise-tolerance": {
+      "positions": 69,
+      "tp": 33,
+      "total": 33,
+      "fp": 3,
+      "economic_score_eur": 665789.7423499726,
+      "billable_alarms": 69
+    },
+    "transfer": {
+      "positions": 74,
+      "tp": 32,
+      "total": 33,
+      "fp": 7,
+      "economic_score_eur": 613835.7757736382,
+      "billable_alarms": 74
+    }
+  },
+  "key_events": {
+    "baseline": {
+      "p193": "2019-07-03",
+      "p280": "2019-02-14",
+      "p810": "2018-08-07",
+      "p183": "2018-08-07"
+    },
+    "transfer": {
+      "p31": "2018-07-31",
+      "p455": null
+    }
+  }
+}

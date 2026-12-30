@@ -6,8 +6,8 @@ from unittest.mock import patch
 
 import pandas as pd
 
-from wdn_ld.leak_detection.methods import paths
-from wdn_ld.leak_detection.methods.localization_evaluation.sensitivity import generate_sensitivity
+from wdn_ld import paths
+from wdn_ld.leak_localization.methods.sensitivity import generate_sensitivity
 
 
 class LocalizationLayoutTests(unittest.TestCase):
@@ -27,8 +27,8 @@ class LocalizationLayoutTests(unittest.TestCase):
 
     def test_shared_localization_files_and_output_root_precedence(self):
         for directory, names in (
-            ("experimental_results/leak_localization", (
-                "sensor_sort.pickle", "Sensitivity_Matrix.pickle", "sensor_max.pickle",
+            ("leak_localization/results", (
+                "pipe_response_membership.pickle", "Sensitivity_Matrix.pickle", "sensor_max.pickle",
                 "pipe_clusters.csv", "cluster_sensitivity_vectors.csv",
             )),
             ("leak_localization/cache", (
@@ -46,12 +46,40 @@ class LocalizationLayoutTests(unittest.TestCase):
                     original.touch()
                     self.assertEqual(paths.prepared_input(name), original)
                     self.assertEqual(paths.prepared_output(name), target)
+                    target.parent.mkdir(parents=True, exist_ok=True)
                     target.touch()
                     with patch.object(paths, "RUN_ID", "another"):
                         self.assertEqual(paths.prepared_input(name), target)
                         self.assertEqual(paths.prepared_output(name), target)
         self.assertEqual(paths.input_directory(paths.LOCALIZATION, "daily_trials"),
                          self.out / "leak_localization/cache/daily_trials/trial")
+
+    def test_template_aliases_and_legacy_results_precedence(self):
+        self.assertEqual(
+            paths.prepared_input("sensor_sort.pickle"),
+            paths.prepared_input("pipe_response_membership.pickle"),
+        )
+        legacy = self.root / "experimental_results/leak_localization/sensor_sort.pickle"
+        legacy.parent.mkdir(parents=True)
+        legacy.touch()
+        self.assertEqual(paths.prepared_input("sensor_sort.pickle"), legacy)
+        # A run-root legacy copy takes precedence over the repository copy.
+        run_legacy = self.out / "experimental_results/leak_localization/pipe_response_membership.pickle"
+        run_legacy.parent.mkdir(parents=True)
+        run_legacy.touch()
+        self.assertEqual(paths.prepared_input("pipe_response_membership.pickle"), run_legacy)
+        # The new run-root location wins over both legacy copies.
+        target = self.out / "leak_localization/results/pipe_response_membership.pickle"
+        target.parent.mkdir(parents=True)
+        target.touch()
+        self.assertEqual(paths.prepared_input("pipe_response_membership.pickle"), target)
+        # Within the repository root the new name wins over the old name.
+        repo_new = self.root / "leak_localization/results/pipe_response_membership.pickle"
+        repo_new.parent.mkdir(parents=True)
+        repo_new.touch()
+        run_legacy.unlink()
+        target.unlink()
+        self.assertEqual(paths.prepared_input("sensor_sort.pickle"), repo_new)
 
     def test_fixed_tables_and_archives_are_read_only(self):
         for name, folder in (
@@ -87,7 +115,7 @@ class LocalizationLayoutTests(unittest.TestCase):
             sample = paths.simulation_output(f"single_leak/{pipe}_incipient")
             pd.to_pickle({
                 "Pressures (m)": (reference - drop).rename_axis("Timestamp").reset_index(),
-                "LeakDemands (L_h)": pd.DataFrame({"Timestamp": times, pipe: [1., 2.]}),
+                "LeakDemands (L_h)": pd.DataFrame({"Timestamp": times, "p1": [1., 2.]}),
             }, sample / "Measurements.pickle")
         matrix, maxima = generate_sensitivity()
         self.assertEqual(matrix.shape, (33, 2))
@@ -95,9 +123,74 @@ class LocalizationLayoutTests(unittest.TestCase):
         self.assertEqual(maxima["n105"], "p2")
         self.assertEqual(paths.localization_cache_pair("pipe")[0].parent,
                          self.out / "leak_localization/cache")
-        with patch("wdn_ld.leak_detection.methods.localization_evaluation.sensitivity.simulation_input",
+        with patch("wdn_ld.leak_localization.methods.sensitivity.simulation_input",
                    side_effect=AssertionError("Cached pair must be reused")):
             rebuilt, _ = generate_sensitivity()
         pd.testing.assert_frame_equal(rebuilt, matrix)
         pd.testing.assert_frame_equal(pd.read_pickle(paths.prepared_input("Sensitivity_Matrix.pickle")), matrix)
-        self.assertFalse(paths.prepared_input("sensor_sort.pickle").exists())
+        self.assertFalse(paths.prepared_input("pipe_response_membership.pickle").exists())
+
+    def test_handoff_figure_and_single_centroid_result_paths(self):
+        handoff = paths.handoff_input("foo.pickle")
+        self.assertEqual(
+            handoff,
+            self.root / "leak_detection/results/historical/detection_to_localization/foo.pickle",
+        )
+        with self.assertRaises(ValueError):
+            paths.handoff_input("../foo.pickle")
+
+        self.assertEqual(
+            paths.figure_directory(),
+            self.out / "experiments/figure",
+        )
+        self.assertTrue(paths.figure_directory().is_dir())
+        self.assertEqual(
+            paths.figure_path("preview_12_13/example.png"),
+            self.out / "experiments/figure/preview_12_13/example.png",
+        )
+        self.assertEqual(
+            paths.single_centroid_locations_filename("AB"),
+            "single_centroid_locations_AB.csv",
+        )
+        self.assertEqual(
+            paths.single_centroid_locations_filename("C", "no_fuzzy_inference"),
+            "single_centroid_locations_no_fuzzy_inference_C.csv",
+        )
+        with self.assertRaises(ValueError):
+            paths.single_centroid_locations_filename("AB", "../evil")
+        output = paths.single_centroid_locations_output("AB")
+        self.assertEqual(
+            output,
+            self.out / "leak_localization/results/single_centroid_locations_AB.csv",
+        )
+        self.assertEqual(paths.single_centroid_locations_input("AB"), output)
+        output.parent.mkdir(parents=True, exist_ok=True)
+        output.write_text("alarm_time,latest_leak_start_time,x_center,y_center\n", encoding="utf-8")
+        self.assertEqual(paths.single_centroid_locations_input("AB"), output)
+
+        explicit = self.root / "explicit-results"
+        explicit.mkdir()
+        explicit_ab = explicit / "single_centroid_locations_AB.csv"
+        explicit_ab.write_text("alarm_time,latest_leak_start_time,x_center,y_center\n", encoding="utf-8")
+        self.assertEqual(
+            paths.single_centroid_locations_input("AB", source_dir=explicit), explicit_ab
+        )
+        explicit_c = paths.single_centroid_locations_input("C", source_dir=explicit)
+        self.assertEqual(explicit_c, explicit / "single_centroid_locations_C.csv")
+        self.assertFalse(explicit_c.exists())
+        self.assertNotEqual(explicit_c.parent, output.parent)
+
+        legacy_dir = self.root / "legacy-explicit"
+        legacy_dir.mkdir()
+        legacy_c = legacy_dir / "single_centroid_locations_no_fis_C.csv"
+        legacy_c.write_text("alarm_time,latest_leak_start_time,x_center,y_center\n", encoding="utf-8")
+        self.assertEqual(
+            paths.single_centroid_locations_input(
+                "C", "no_fuzzy_inference", source_dir=legacy_dir, fallback_tokens=("no_fis",)
+            ),
+            legacy_c,
+        )
+
+
+if __name__ == "__main__":
+    unittest.main()

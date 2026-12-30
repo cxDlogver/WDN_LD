@@ -24,6 +24,7 @@ dependencies = [
 
 [project.optional-dependencies]
 notebooks = ["ipykernel", "jupyterlab", "statsmodels"]
+reproduction = ["Cython==0.29.32"]
 
 # wdn_ld 包以 WDN_LD 仓库根目录为根，子包按各阶段目录层级定义。
 [tool.setuptools]
@@ -32,17 +33,27 @@ packages = [
     "wdn_ld",
     "wdn_ld.leak_detection",
     "wdn_ld.leak_detection.methods",
-    "wdn_ld.leak_detection.methods.ablation_studies",
     "wdn_ld.leak_detection.methods.dynamic_hydraulic_feature_correction",
-    "wdn_ld.leak_detection.methods.localization_evaluation",
-    "wdn_ld.leak_detection.methods.rfloma",
     "wdn_ld.leak_detection.methods.sequential_fuzzy_leakage_identification",
     "wdn_ld.leak_localization",
     "wdn_ld.leak_localization.methods",
-    "wdn_ld.leak_localization.methods.sarll",
+    "wdn_ld.leak_localization.methods.single_centroid",
+    "wdn_ld.leak_localization.methods.multi_centroid",
+    "wdn_ld.leak_localization.methods.multi_centroid.sarll",
+    "wdn_ld.experiments",
+    "wdn_ld.experiments.evaluation",
+    "wdn_ld.experiments.RFLOMA",
+    "wdn_ld.experiments.RFLOMA.ablation_studies",
+    "wdn_ld.experiments.RFLOMA.offline",
+    "wdn_ld.experiments.RFLOMA.visualization",
+    "wdn_ld.experiments.SARLL",
     "wdn_ld.datasets",
     "wdn_ld.datasets.data_preprocessing",
     "wdn_ld.datasets.l_town",
     "wdn_ld.datasets.l_town.scenario_generation",
     "wdn_ld.datasets.l_town.scenario_generation.simulation",
 ]
+
+[tool.setuptools.package-data]
+"wdn_ld.experiments.RFLOMA" = ["data/*.csv", "data/*.pdf", "reproduction_targets.json", "experiment.ipynb"]
+"wdn_ld.leak_detection.methods.dynamic_hydraulic_feature_correction" = ["*.pyx"]

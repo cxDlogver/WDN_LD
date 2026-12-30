@@ -4,7 +4,14 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
-from wdn_ld.leak_detection.methods import paths
+from wdn_ld import paths
+
+
+class RepositoryPathTests(unittest.TestCase):
+    def test_paths_resolve_from_the_package_root(self):
+        root = Path(__file__).resolve().parents[1]
+        self.assertEqual(Path(paths.__file__).resolve(), root / "paths.py")
+        self.assertEqual(paths.REPOSITORY, root)
 
 
 class ScenarioPathTests(unittest.TestCase):
